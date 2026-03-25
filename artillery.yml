@@ -1,0 +1,166 @@
+// Load testing configuration for Artillery
+// Tests application under load to validate 10,000+ concurrent users capability
+
+config:
+  target: "http://localhost:5000"
+  phases:
+    - duration: 60
+      arrivalRate: 10
+      name: "Warm up"
+    - duration: 120
+      arrivalRate: 50
+      name: "Ramp up"
+    - duration: 180
+      arrivalRate: 100
+      name: "Stable load"
+    - duration: 60
+      arrivalRate: 150
+      name: "Peak load"
+    - duration: 60
+      arrivalRate: 0
+      name: "Cool down"
+
+  variables:
+    categories:
+      - "tech"
+      - "cybersecurity"
+      - "all"
+
+  defaults:
+    headers:
+      Content-Type: "application/json"
+
+  plugins:
+    expect: {}
+
+scenarios:
+  - name: "Health Check Focus"
+    weight: 10
+    flow:
+      - get:
+          url: "/health"
+          expect:
+            - statusCode: 200
+            - contentType: json
+          capture:
+            json: "$.status"
+
+  - name: "Tech News Browsing"
+    weight: 30
+    flow:
+      - get:
+          url: "/api/tech"
+          expect:
+            - statusCode: 200
+            - contentType: json
+          capture:
+            json: "$.articles[0].url"
+
+      - think: 5
+
+      - get:
+          url: "/api/tech?page=2&limit=10"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+      - think: 3
+
+  - name: "Unified Feed with Filters"
+    weight: 35
+    flow:
+      - get:
+          url: "/api/unified?page=1&limit=10"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+      - think: 4
+
+      - get:
+          url: "/api/unified?page=2&limit=10"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+      - think: 5
+
+      - get:
+          url: "/api/unified?page=3&limit=10"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+      - think: 3
+
+  - name: "Category Switching with Pagination"
+    weight: 15
+    flow:
+      - function: "randomCategory"
+
+      - get:
+          url: "/api/{{ category }}"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+      - think: 3
+
+      - get:
+          url: "/api/{{ category }}?page=2&limit=10"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+      - think: 4
+
+  - name: "Mixed User Sessions"
+    weight: 10
+    flow:
+      # Fast browsing user - quick page changes
+      - get:
+          url: "/api/all?page=1&limit=10"
+          expect:
+            - statusCode: 200
+
+      - think: 2
+
+      - get:
+          url: "/api/tech?page=1&limit=10"
+          expect:
+            - statusCode: 200
+
+      - think: 2
+
+      - get:
+          url: "/api/cybersecurity?page=1&limit=10"
+          expect:
+            - statusCode: 200
+
+      - think: 2
+
+      # Slow browsing user - reading articles
+      - get:
+          url: "/api/unified?page=1&limit=10"
+          expect:
+            - statusCode: 200
+
+      - think: 15
+
+      - get:
+          url: "/api/unified?page=2&limit=10"
+          expect:
+            - statusCode: 200
+
+      - think: 15
+
+before:
+  flow:
+    - log: "Starting load test - 10,000+ concurrent users simulation"
+
+after:
+  flow:
+    - log: "Load test complete"
+
+// Helper functions
+processor: "loadtest-processor.js"

@@ -1,0 +1,44 @@
+services:
+  # Backend API Service
+  - type: web
+    name: news-hub-api
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: NODE_MODULES_CACHE
+        value: true
+      - key: NPM_FLAGS
+        value: '--omit=dev'
+      
+      - key: MONGODB_URI
+        sync: false  # Must be set manually or via GitHub Secrets
+      - key: GNEWS_API_KEY
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CORS_ORIGINS
+        value: https://your-vercel-domain.vercel.app
+      - key: CRON_SCHEDULE
+        value: '*/30 * * * *'
+      - key: NEWS_TTL_DAYS
+        value: '7'
+      - key: LOG_LEVEL
+        value: info
+    
+    autoDeploy: true
+    branch: main
+    
+    # Restart policy
+    preDeployCommand: npm audit --production --audit-level=moderate || true
+
+# Region selection (free tier available in all)
+# us-west-1, us-south-1, etc.
+region: us-east-1

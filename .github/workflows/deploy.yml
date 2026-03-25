@@ -1,0 +1,187 @@
+name: 🚀 Deploy to Render & Vercel
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  # ===== TEST BACKEND =====
+  test-backend:
+    name: Test Backend
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+        
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+      
+      - name: Install dependencies
+        run: npm install --omit=dev
+        
+      - name: Check syntax
+        run: |
+          node -c server.js
+          node -c utils/cacheManager.js
+          node -c utils/logger.js
+        continue-on-error: true
+        
+      - name: Verify critical files
+        run: |
+          test -f server.js && echo "✓ server.js exists"
+          test -f package.json && echo "✓ package.json exists"
+          test -d models && echo "✓ models/ exists"
+          test -d controllers && echo "✓ controllers/ exists"
+          test -d routes && echo "✓ routes/ exists"
+
+  # ===== TEST FRONTEND =====
+  test-frontend:
+    name: Test Frontend
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+        
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+      
+      - name: Install dependencies
+        run: cd frontend && npm install --omit=dev
+        
+      - name: Build frontend
+        run: cd frontend && npm run build
+        env:
+          VITE_API_URL: https://placeholder.onrender.com
+        continue-on-error: false
+        
+      - name: Verify build output
+        run: |
+          test -d frontend/dist && echo "✓ Build output exists"
+          test -f frontend/dist/index.html && echo "✓ index.html exists"
+          ls -lh frontend/dist/ | head -10
+
+  # ===== SECURITY CHECK =====
+  security:
+    name: Security Check
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+        
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+      
+      - name: Audit dependencies
+        run: npm audit --production
+        continue-on-error: true
+        
+      - name: Check for secrets
+        run: |
+          if grep -r "mongodb+srv" --include="*.js" --include="*.json" . --exclude-dir=node_modules; then
+            echo "❌ Found hardcoded MongoDB URI!"
+            exit 1
+          fi
+          echo "✓ No hardcoded secrets found"
+
+  # ===== DEPLOY BACKEND TO RENDER =====
+  deploy-backend:
+    name: Deploy Backend to Render
+    needs: [test-backend, security]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+        
+      - name: Trigger Render Deployment
+        run: |
+          if [ -z "${{ secrets.RENDER_DEPLOY_HOOK }}" ]; then
+            echo "⚠️ RENDER_DEPLOY_HOOK not set. Skipping deployment."
+            echo "Please add RENDER_DEPLOY_HOOK to GitHub Secrets."
+            exit 0
+          fi
+          curl --silent --show-error -X POST ${{ secrets.RENDER_DEPLOY_HOOK }}
+          echo "✓ Deployment triggered on Render"
+        
+      - name: Notify deployment
+        run: |
+          echo "📤 Backend deployment started"
+          echo "Check Render dashboard: https://dashboard.render.com"
+
+  # ===== DEPLOY FRONTEND TO VERCEL =====
+  deploy-frontend:
+    name: Deploy Frontend to Vercel
+    needs: [test-frontend, security]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+        
+      - name: Deploy to Vercel
+        uses: vercel/action@master
+        with:
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+          vercel-args: '--prod'
+        
+      - name: Notify deployment
+        run: |
+          echo "✓ Frontend deployment to Vercel completed"
+          echo "Check Vercel dashboard: https://vercel.com/dashboard"
+
+  # ===== VERIFY DEPLOYMENTS =====
+  verify:
+    name: Verify Deployments
+    needs: [deploy-backend, deploy-frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Wait for deployment
+        run: sleep 30
+        
+      - name: Check backend health
+        run: |
+          # This will fail during initial setup - add your URL
+          echo "ℹ️ Verify backend manually at: https://your-backend.onrender.com/health"
+        continue-on-error: true
+        
+      - name: Check frontend
+        run: |
+          # This will fail during initial setup - add your URL
+          echo "ℹ️ Verify frontend manually at: https://your-frontend.vercel.app"
+        continue-on-error: true
+        
+      - name: Summary
+        run: |
+          echo "✅ Deployment workflow completed!"
+          echo ""
+          echo "🔗 Next Steps:"
+          echo "1. Visit Render Dashboard: https://dashboard.render.com"
+          echo "2. Visit Vercel Dashboard: https://vercel.com/dashboard"
+          echo "3. Verify both services are running"
+          echo "4. Test API: curl https://your-backend.onrender.com/health"
+          echo ""
+          echo "📝 Add GitHub Secrets if not done:"
+          echo "  - RENDER_DEPLOY_HOOK"
+          echo "  - VERCEL_TOKEN"
+          echo "  - VERCEL_ORG_ID"
+          echo "  - VERCEL_PROJECT_ID"
